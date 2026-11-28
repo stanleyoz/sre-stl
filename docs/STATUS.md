@@ -49,9 +49,13 @@ gcloud run jobs execute sre-monitor --project sre-stl-tradepass --region us-cent
 Operator page (private):
 
 ```bash
-gcloud run services proxy sre-agent --project sre-stl-tradepass --region us-central1 --port 8090
-# then open http://localhost:8090 : incidents, decisions with robustness, Approve / Reject
+sudo apt-get install google-cloud-cli-cloud-run-proxy   # once; the proxy is a separate gcloud component
+gcloud run services proxy sre-agent --project sre-stl-tradepass --region us-central1 --port 8091
+# then open http://localhost:8091 : incidents, decisions with robustness, Approve / Reject
+# (on ae4090, port 8090 is already used by another app)
 ```
+
+Read-only view without the proxy: `curl -H "Authorization: Bearer $(gcloud auth print-identity-token)" https://sre-agent-z3pgasbi6q-uc.a.run.app/api/incidents`
 
 An approval resumes the incident's LangGraph thread from its checkpoint. The gateway records a second decision with the approval (and the approver's email), and the outcome is `would_execute (shadow)`.
 
