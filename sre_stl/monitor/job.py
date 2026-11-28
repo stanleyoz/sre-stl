@@ -86,6 +86,24 @@ def run() -> int:
          "rho": v.rho, "formula": v.formula, "contract_hash": loaded.hash} for pid, subj, v in states])
 
     incidents = detect(snap, states)
+    summary = snap.summary()
+    store.put_status({
+        "time": snap.t, "duration_s": round(time.time() - t0, 1),
+        "contract": {"pack": loaded.contract.pack, "version": loaded.contract.version, "hash": loaded.hash},
+        "commit": os.environ.get("SRE_COMMIT", "dev"),
+        "serving": summary["serving"], "candidates": summary["candidates"],
+        "requests_60m": summary["requests_60m"], "errors5xx_60m": summary["errors5xx_60m"],
+        "metric_age_s": summary["metric_age_s"], "metric_gap_steps": summary["metric_gap_steps"],
+        "uptime_fraction_60m": summary["uptime_fraction_60m"],
+        "foreign_writes_60m": summary["foreign_writes_60m"],
+        "probes": {r: {"ok": p["ok"], "status": p.get("status"), "ms": p.get("ms")} for r, p in snap.probes.items()},
+        "jobs": {j: {"status": (v.get("latest") or {}).get("status"),
+                     "last_success_h": None if not v.get("last_success") else round((snap.t - v["last_success"]) / 3600, 1)}
+                 for j, v in snap.jobs.items()},
+        "premises": [{"id": pid, "subject": subj, "status": v.status, "rho": v.rho} for pid, subj, v in states],
+        "triggers": [i["signature"] for i in incidents],
+        "errors": snap.errors,
+    })
     agent_url = os.environ.get("SRE_AGENT_URL")
     if agent_url:
         agent = GatewayClient(agent_url)

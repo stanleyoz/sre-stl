@@ -64,6 +64,7 @@ create table if not exists executed (
   params jsonb
 );
 create table if not exists heartbeat (component text primary key, last timestamptz not null);
+create table if not exists monitor_status (id int primary key, updated timestamptz not null, data jsonb not null);
 """
 
 # How long after an incident closes before the same signature may open again.
@@ -193,6 +194,28 @@ class Store:
         with self.pool.connection() as c:
             c.execute("insert into heartbeat values (%s, now()) on conflict (component) do update set last = now()",
                       (component,))
+
+    def put_status(self, data: dict) -> None:
+        """The monitor's latest picture, for the operator page (the agent can't read the target)."""
+        with self.pool.connection() as c:
+            c.execute("insert into monitor_status values (1, now(), %s) "
+                      "on conflict (id) do update set updated = now(), data = excluded.data",
+                      (json.dumps(data, default=str),))
+
+    def get_status(self) -> dict | None:
+        with self.pool.connection() as c:
+            return c.execute("select updated, data from monitor_status where id = 1").fetchone()
+
+    def counts(self) -> dict:
+        with self.pool.connection() as c:
+            r = c.execute(
+                "select count(*) filter (where status = 'open') as open, "
+                "count(*) filter (where status = 'awaiting_approval') as awaiting, "
+                "count(*) filter (where status = 'closed' and closed > now() - interval '24 hours') as closed_24h, "
+                "(select count(*) from decisions where created > now() - interval '24 hours') as decisions_24h, "
+                "(select count(*) from decisions where executed) as executed_ever "
+                "from incidents").fetchone()
+            return dict(r)
 
     def last_beat(self, component: str) -> float | None:
         with self.pool.connection() as c:

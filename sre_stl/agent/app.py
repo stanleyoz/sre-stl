@@ -20,6 +20,7 @@ from pydantic import BaseModel
 
 from sre_stl.agent.gateway_client import GatewayClient
 from sre_stl.agent.graph import build_graph
+from sre_stl.agent.status_panel import render as render_status
 from sre_stl.evidence.store import Store
 
 MODEL = os.environ.get("SRE_MODEL", "gemini-3.8-flash")
@@ -127,6 +128,13 @@ def reject(incident_id: str, request: Request):
     return _answer(incident_id, "reject", request)
 
 
+@app.get("/api/status")
+def api_status():
+    row = store.get_status()
+    return {"updated": row["updated"] if row else None, "monitor": row["data"] if row else None,
+            "counts": store.counts(), "cost_24h": store.cost_24h(), "c_max": C_MAX, "model": MODEL}
+
+
 @app.get("/api/incidents")
 def api_incidents():
     return [{**i, "decisions": [d["row"] for d in store.decisions_for(i["id"])]} for i in store.incidents(50)]
@@ -189,4 +197,5 @@ def operator_page():
     return (f"<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
             f"<title>SRE-STL operator</title><style>{CSS}</style></head><body><main><h1>SRE-STL operator</h1>"
             f"<p class=sub>TradePass · shadow mode: the gateway judges every proposal against the STL contract and executes nothing.</p>"
+            f"{render_status(store.get_status(), store.counts(), store.cost_24h(), C_MAX, MODEL)}"
             f"{body}</main></body></html>")

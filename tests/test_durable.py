@@ -98,6 +98,16 @@ def test_incident_lock_and_cooldown(store):
     assert c is None and not new_c  # cooldown after close
 
 
+def test_status_round_trip_and_counts(store):
+    store.put_status({"serving": "r1", "premises": []})
+    assert store.get_status()["data"]["serving"] == "r1"
+    store.put_status({"serving": "r2", "premises": []})  # one row, replaced
+    assert store.get_status()["data"]["serving"] == "r2"
+    store.open_or_attach("job_unhealthy:j", "job_unhealthy", {})
+    c = store.counts()
+    assert c["open"] == 1 and c["executed_ever"] == 0
+
+
 def test_decide_is_idempotent(store):
     gw = Gateway(TP, store, snapshot_fn=fake_snapshot)
     d1 = gw.decide("inc-x", 1, "shift_traffic", {"revision": "r2", "pct": 10})
