@@ -41,7 +41,7 @@ echo "== sre-monitor job"
 gcloud run jobs deploy sre-monitor --project "$P" --region "$R" --image "$IMAGE" \
   --service-account "$MONITOR" --set-cloudsql-instances "$INSTANCE_CONN" \
   --set-secrets SRE_DB_PASSWORD=sre-db-password:latest --set-env-vars "$COMMON_ENV,SRE_AGENT_URL=$AGENT_URL" \
-  --command python --args "-m,sre_stl.monitor.job" \
+  --command python --args="-m,sre_stl.monitor.job" \
   --memory 1Gi --cpu 1 --task-timeout 900 --max-retries 0 -q
 gcloud run jobs add-iam-policy-binding sre-monitor --project "$P" --region "$R" \
   --member "serviceAccount:$MONITOR" --role roles/run.invoker -q >/dev/null
