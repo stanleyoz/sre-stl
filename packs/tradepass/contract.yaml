@@ -10,6 +10,8 @@ target:
   service: tradepass
   jobs: [tradepass-factory-topup, tradepass-adsops, tradepass-watchdog, tradepass-workflow-test]
   uptime_check: tradepass-homepage
+  probe_path: "/"           # /healthz is reserved by Cloud Run's frontend (404), found 2026-11-29
+  probe_expect: "TradePass"
 grid: { step_s: 60, horizon_steps: 60 }
 
 constants:

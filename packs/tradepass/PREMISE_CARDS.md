@@ -37,9 +37,9 @@ Constants are those in `contract.yaml` v0.1.0. The pilot runs in shadow: "stop" 
 | Field | Value |
 |---|---|
 | Premise | The revision chosen as a rollback target serves correctly now |
-| Diagnostic | `probe_ok_target >= 0.5`: the target's tag URL answered `/healthz` with 200 and `{"ok": true}` within the last 10 minutes |
+| Diagnostic | `probe_ok_target >= 0.5`: the target's tag URL answered `GET /` with 200 and a page containing "TradePass" within the last 10 minutes. (`/healthz` can't be used: Cloud Run's frontend reserves it and returns 404, found on 2026-11-29; TradePass's own `/healthz` route has never been reachable) |
 | Detection delay | One probe (a few seconds), run by the monitor every 5 minutes |
-| Blind spots | `/healthz` doesn't exercise Firestore, Stripe, Vertex AI or any user flow, so a revision broken in a real feature passes; failures that appear only under production load; a revision without a tag can't be probed at all |
+| Blind spots | `GET /` exercises Firestore reads and page rendering but not Stripe, Vertex AI, sign-in or any write, so a revision broken in a real feature passes; failures that appear only under production load; a revision without a tag can't be probed at all |
 | Entry into enforcement | Sets which revisions are admissible as `rollback` targets |
 | On alarm | Stop (no rollback to that target; the agent may propose another) |
 | Diagnostic unavailable | Target has no tag URL or the probe can't run: L2, a person decides |
@@ -53,7 +53,7 @@ Constants are those in `contract.yaml` v0.1.0. The pilot runs in shadow: "stop" 
 | Premise | The canary comparison rests on enough evidence: at least n_min = 200 requests to the candidate in the hold window, or a passing probe of its tag URL |
 | Diagnostic | `n_c_hold / n_min >= 1 or probe_ok_c >= 0.5` |
 | Detection delay | None; evaluated at decision time |
-| Blind spots | The probe path (`/healthz`) covers almost none of the product, so "probe passed" is weak evidence; 200 requests can still miss a feature used rarely; TradePass's canaries normally get no organic traffic at all, so in practice this premise rests on the probe |
+| Blind spots | The probe path (`GET /`) covers a small part of the product, so "probe passed" is weak evidence; 200 requests can still miss a feature used rarely; TradePass's canaries normally get no organic traffic at all, so in practice this premise rests on the probe |
 | Entry into enforcement | Decides whether R5's verdict can be trusted at all: with no requests, R5 passes vacuously, and this premise is what says so |
 | On alarm | Stop |
 | Diagnostic unavailable | Monitoring or probe unavailable: stop |

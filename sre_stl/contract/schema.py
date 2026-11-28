@@ -18,6 +18,8 @@ class Target(BaseModel):
     service: str
     jobs: list[str] = Field(default_factory=list)
     uptime_check: str | None = None
+    probe_path: str = "/"
+    probe_expect: str | None = None  # text the probed page must contain
 
 
 class Grid(BaseModel):
