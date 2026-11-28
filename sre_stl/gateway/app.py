@@ -16,8 +16,11 @@ loaded = load_contract(PACK)
 store = Store()
 store.setup()
 evidence = Evidence()
-evidence.ensure()
-evidence.sidecar(loaded, commit_from_env())
+try:
+    evidence.ensure()
+    evidence.sidecar(loaded, commit_from_env())
+except Exception as e:  # the evidence copy must never stop the gateway from starting
+    print(f"evidence setup failed: {type(e).__name__}: {e}")
 gw = Gateway(loaded, store, evidence, own_principal=os.environ.get("SRE_GATEWAY_PRINCIPAL", ""),
              commit=commit_from_env(), actuation=os.environ.get("ACTUATION", "off") == "on")
 

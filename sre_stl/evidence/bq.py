@@ -52,15 +52,18 @@ class Evidence:
     def write(self, table: str, rows: list[dict]) -> None:
         if not rows:
             return
-        out = []
+        columns = {c for c, _ in TABLES[table]}
+        out, ids = [], []
         for r in rows:
             r = dict(r)
             r.setdefault("time", time.time())
+            ids.append(r.get("key"))
+            r = {k: v for k, v in r.items() if k in columns}  # only the table's declared fields
             for k, v in list(r.items()):
                 if isinstance(v, (dict, list)):
                     r[k] = json.dumps(v, default=str)
             out.append(r)
-        errors = self.client.insert_rows_json(f"{self.ds}.{table}", out, row_ids=[r.get("key") for r in out])
+        errors = self.client.insert_rows_json(f"{self.ds}.{table}", out, row_ids=ids)
         if errors:
             raise RuntimeError(f"BigQuery insert into {table} failed: {errors[:2]}")
 
