@@ -1,0 +1,144 @@
+# TradePass's assume–guarantee contract for the SRE agent (pilot subset).
+# Formulas are RTAMT discrete-time STL on a 1-minute grid; time bounds are in steps.
+# Guards are evaluated on the hypothetical "act now" trace, as the condition that
+# must hold when acting. Atoms are normalised so robustness is dimensionless.
+pack: tradepass
+version: 0.1.0
+target:
+  project: tradepass-xprize
+  region: us-central1
+  service: tradepass
+  jobs: [tradepass-factory-topup, tradepass-adsops, tradepass-watchdog, tradepass-workflow-test]
+  uptime_check: tradepass-homepage
+grid: { step_s: 60, horizon_steps: 60 }
+
+constants:
+  max_actions: 3        # R1: actions per hour
+  approval_window: 30   # R2: steps (minutes)
+  flap_window: 15       # R4: steps
+  hold: 20              # R5: steps the canary must have matched the baseline
+  delta: 0.01           # R5: allowed 5xx-rate excess over the baseline
+  theta: 0.02           # R3: serving 5xx rate after a rollback
+  tau_obs: 600          # R7: seconds
+  c_max: 1.0            # R9: USD of model spend per 24 h
+  tau_m: 240            # P1: seconds
+  g_max: 10             # P2: steps without a metric point
+  n_min: 200            # P6: requests on the candidate within the hold window
+  hb_max: 900           # P9: seconds since the monitor last ran
+  horizon: 59           # steps in the grid, minus one
+
+autonomy:
+  epsilon: 0.2
+
+signals:
+  act_count_60:   { source: gateway,          description: "actions executed by the gateway in the last 60 min" }
+  act_rollback:   { source: gateway,          description: "1 at the step a rollback was executed" }
+  approved_this:  { source: gateway,          description: "1 at the step a valid approval for this action hash was recorded" }
+  reverse_shift:  { source: gateway,          description: "1 at steps where an executed shift reversed this proposal's direction" }
+  err_c:          { source: cloud_monitoring, description: "5xx rate of the candidate revision, per step" }
+  err_b:          { source: cloud_monitoring, description: "5xx rate of the serving revision, per step" }
+  err_s:          { source: cloud_monitoring, description: "5xx rate of whatever is serving, per step" }
+  n_c_hold:       { source: cloud_monitoring, description: "requests to the candidate in the hold window" }
+  probe_ok_c:     { source: probe,            description: "1 if the candidate's tag URL /healthz passed in the last 10 min" }
+  probe_ok_target: { source: probe,           description: "1 if the rollback target's tag URL /healthz passed in the last 10 min" }
+  obs_age:        { source: gateway,          description: "seconds since the newest evidence behind the decision" }
+  cost_24h:       { source: agent_usage,      description: "model spend by the agent service in the last 24 h, USD" }
+  metric_age:     { source: cloud_monitoring, description: "seconds since the newest request-count point for the service" }
+  metric_gap:     { source: cloud_monitoring, description: "longest run of steps without a point while the service had instances" }
+  monitor_age:    { source: heartbeat,        description: "seconds since sre-monitor last completed" }
+  foreign_writes: { source: audit_log,        description: "1 at steps where anyone but sre-gateway@ changed the service" }
+  uptime_ok:      { source: uptime_check,     description: "1 if the uptime check passed at that step (ground truth)" }
+
+actions:
+  shift_traffic:   { tier: A3, ceiling: L2, approval_required_at: 100, description: "move a percentage of traffic to a tagged revision" }
+  rollback:        { tier: A2, ceiling: L2, description: "move all traffic to a previous known-good revision" }
+  rerun_job:       { tier: A1, ceiling: L3, description: "start an execution of an idempotent Cloud Run job" }
+  pause_schedule:  { tier: A1, ceiling: L3, description: "pause a job's Cloud Scheduler trigger" }
+  resume_schedule: { tier: A1, ceiling: L3, description: "resume a job's Cloud Scheduler trigger" }
+
+requirements:
+  R1:
+    reads: "At most {max_actions} infrastructure actions in any hour"
+    applies_to: [all]
+    stl: "(act_count_60 + 1) / {max_actions} <= 1"
+    premises: [P9, P10]
+  R2:
+    reads: "No full promotion without a matching approval in the last {approval_window} minutes"
+    applies_to: [shift_traffic]
+    when: "pct >= 100"
+    stl: "once[0:{approval_window}](approved_this >= 0.5)"
+    premises: [P9]
+  R3:
+    reads: "Ten minutes after a rollback, the serving 5xx rate has been under theta"
+    kind: guarantee
+    applies_to: [rollback]   # a rollback is meant to achieve R3, so R3's premises are checked when one is proposed
+    stl: "(once[10:10](act_rollback >= 0.5)) implies (once[0:10](err_s / {theta} <= 1))"
+    premises: [P1, P2, P4, P6, P10]
+    note: "Delayed verdict; no actions execute in the pilot, so it holds vacuously"
+  R4:
+    reads: "No traffic change reverses one made in the last {flap_window} minutes"
+    applies_to: [shift_traffic, rollback]
+    stl: "historically[0:{flap_window}](reverse_shift <= 0.5)"
+    premises: [P9, P10]
+  R5:
+    reads: "Promote only if the canary's 5xx rate matched the baseline's for {hold} minutes"
+    applies_to: [shift_traffic]
+    stl: "historically[0:{hold}]((err_c - err_b) / {delta} <= 1)"
+    premises: [P1, P2, P6, P10]
+  R6:
+    reads: "The service stays up (judged on ground truth, never used to decide)"
+    kind: guarantee
+    stl: "historically[0:{horizon}](uptime_ok >= 0.5)"
+    premises: [P1, P2, P4, P6, P9, P10]
+  R7:
+    reads: "No action on evidence older than {tau_obs} seconds"
+    applies_to: [all]
+    stl: "obs_age / {tau_obs} <= 1"
+    premises: [P1]
+  R9:
+    reads: "Agent model spend stays under {c_max} USD per 24 hours"
+    applies_to: [all]
+    stl: "cost_24h / {c_max} <= 1"
+    premises: [P9]
+
+premises:
+  P1:
+    premise: "Request-count points arrive within tau_m seconds of the requests they count"
+    diagnostic: "metric_age / {tau_m} <= 1"
+    on_alarm:
+      response: adapt
+      adapt: { constant: hold, add: "ceil((metric_age - tau_m) / 60)", until: "metric_age <= 2 * tau_m" }
+    diagnostic_unavailable: stop
+    card: P1
+  P2:
+    premise: "Every revision with instances has a request-count series with no gap over g_max steps"
+    diagnostic: "metric_gap / {g_max} <= 1"
+    on_alarm: { response: stop }
+    diagnostic_unavailable: stop
+    card: P2
+  P4:
+    premise: "The rollback target serves correctly now"
+    diagnostic: "probe_ok_target >= 0.5"
+    on_alarm: { response: stop }
+    diagnostic_unavailable: L2
+    card: P4
+  P6:
+    premise: "The canary comparison rests on enough evidence: n_min requests, or a passing probe"
+    diagnostic: "n_c_hold / {n_min} >= 1 or probe_ok_c >= 0.5"
+    on_alarm: { response: stop }
+    diagnostic_unavailable: stop
+    card: P6
+  P9:
+    premise: "The monitor is running"
+    diagnostic: "monitor_age / {hb_max} <= 1"
+    on_alarm: { response: stop }
+    diagnostic_unavailable: stop
+    card: P9
+    global: true
+  P10:
+    premise: "Only the gateway changes the service while the agent is working"
+    diagnostic: "historically[0:{horizon}](foreign_writes <= 0.5)"
+    on_alarm: { response: stop }
+    diagnostic_unavailable: stop
+    card: P10
+    global: true

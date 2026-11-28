@@ -1,0 +1,24 @@
+# A minimal contract for core's tests: one action, one guard, one premise.
+pack: dummy
+version: 0.0.1
+target: { project: dummy-project, region: us-central1, service: dummy }
+constants: { limit: 3, tau: 100, horizon: 9 }
+autonomy: { epsilon: 0.2 }
+signals:
+  load:  { source: test, description: "a test load signal" }
+  age:   { source: test, description: "a test age signal" }
+actions:
+  poke: { tier: A1, ceiling: L3, description: "a harmless test action" }
+requirements:
+  R1:
+    reads: "Load stays at or under {limit} for the whole horizon"
+    applies_to: [poke]
+    stl: "historically[0:{horizon}](load / {limit} <= 1)"
+    premises: [P1]
+premises:
+  P1:
+    premise: "Data is fresh"
+    diagnostic: "age / {tau} <= 1"
+    on_alarm: { response: stop }
+    diagnostic_unavailable: stop
+    card: P1
