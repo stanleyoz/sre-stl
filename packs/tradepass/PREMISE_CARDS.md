@@ -53,7 +53,7 @@ Constants are those in `contract.yaml` v0.1.0. The pilot runs in shadow: "stop" 
 | Premise | The canary comparison rests on enough evidence: at least n_min = 200 requests to the candidate in the hold window, or a passing probe of its tag URL |
 | Diagnostic | `n_c_hold / n_min >= 1 or probe_ok_c >= 0.5` |
 | Detection delay | None; evaluated at decision time |
-| Blind spots | The probe path (`GET /`) covers a small part of the product, so "probe passed" is weak evidence; 200 requests can still miss a feature used rarely; TradePass's canaries normally get no organic traffic at all, so in practice this premise rests on the probe |
+| Blind spots | The probe path (`GET /`) covers a small part of the product, so "probe passed" is weak evidence; 200 requests can still miss a feature used rarely; TradePass's canaries normally get no organic traffic at all, so in practice this premise rests on the probe; *(added 2026-11-29, after the first runs)* SRE-STL's own probes are counted as requests by Cloud Monitoring (about 12 per candidate per hour), so `n_c_hold` overstates organic evidence |
 | Entry into enforcement | Decides whether R5's verdict can be trusted at all: with no requests, R5 passes vacuously, and this premise is what says so |
 | On alarm | Stop |
 | Diagnostic unavailable | Monitoring or probe unavailable: stop |

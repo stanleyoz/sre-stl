@@ -1,6 +1,6 @@
 # Status
 
-**Pilot deployed 2026-11-29 (AWST): STL assurance watching TradePass in production, in shadow.** The TradePass contract is at lifecycle stage **shadow** (DESIGN §4.5) on contract v0.1.0. Nothing executes, and no SRE-STL identity can change TradePass.
+**Pilot deployed 2026-11-29 (AWST); status panel added the same day: STL assurance watching TradePass in production, in shadow.** The TradePass contract is at lifecycle stage **shadow** (DESIGN §4.5) on contract v0.1.0. Nothing executes, and no SRE-STL identity can change TradePass.
 
 ## What's live
 
@@ -62,6 +62,8 @@ An approval resumes the incident's LangGraph thread from its checkpoint. The gat
 ## Findings so far
 
 - **Cloud Run's frontend reserves `/healthz`:** it returns 404, even on `tradepass.tinylab.ai`, so TradePass's own `/healthz` route has never been reachable. Probes use `GET /` with expected text instead, which also exercises Firestore reads. The P4/P6 cards record it.
+- **The first live approval was recorded as approver "unknown".** The Cloud Run proxy sends its token in `X-Serverless-Authorization`, and only `Authorization` was read. It's fixed (both are read, checked live with `/api/whoami`), and an approval with no verified identity is now refused (P8).
+- **Our own probes count as canary traffic** in Cloud Monitoring (about 12 requests per candidate per hour), which inflates P6's `n_c_hold`. It's recorded as a blind spot on the P6 card; subtracting the known probe count is a phase-1 fix.
 - **TradePass canaries get no organic traffic.** P6 therefore always rests on the probe, which is weak evidence, as the card says in advance.
 - **Known limits of the pilot:**
   - P9 has no alert outside SRE-STL;
