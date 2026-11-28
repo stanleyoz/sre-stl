@@ -4,7 +4,6 @@ Its identity (sre-agent@) has no access to the target project at all: it reads
 TradePass only through the gateway's tools.
 """
 
-import base64
 import html
 import json
 import os
@@ -20,6 +19,7 @@ from pydantic import BaseModel
 
 from sre_stl.agent.gateway_client import GatewayClient
 from sre_stl.agent.graph import build_graph
+from sre_stl.agent.identity import caller_email
 from sre_stl.agent.status_panel import render as render_status
 from sre_stl.evidence.store import Store
 
@@ -93,26 +93,21 @@ def sweep():
     return {"resumed": resumed}
 
 
-def _caller(request: Request) -> str:
-    """The approver's email, from the ID token Cloud Run has already verified (IAM invoker)."""
-    auth = request.headers.get("authorization", "")
-    if auth.lower().startswith("bearer "):
-        try:
-            body = auth.split()[1].split(".")[1]
-            claims = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
-            return claims.get("email") or claims.get("sub") or "unknown"
-        except Exception:
-            pass
-    return "unknown"
+@app.get("/api/whoami")
+def whoami(request: Request):
+    return {"email": caller_email(request.headers)}
 
 
 def _answer(incident_id: str, verdict: str, request: Request):
     inc = store.incident(incident_id)
     if not inc or inc["status"] != "awaiting_approval":
         return RedirectResponse("/", status_code=303)
+    who = caller_email(request.headers)
+    if who is None:  # P8: an approval nobody can be held to doesn't count
+        return HTMLResponse("<p>Refused: the approver couldn't be identified from a verified Google identity "
+                            "(premise P8). Nothing was recorded. <a href='/'>Back</a></p>", status_code=403)
     decisions = store.decisions_for(incident_id)
     action_hash = decisions[-1]["action_hash"] if decisions else ""
-    who = _caller(request)
     store.record_approval(incident_id, action_hash, who, verdict)
     _run(incident_id, Command(resume={"verdict": verdict, "approver": who}))
     return RedirectResponse("/", status_code=303)
