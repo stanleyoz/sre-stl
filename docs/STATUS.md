@@ -12,7 +12,7 @@
 | Checkpoints, incidents, decisions | Cloud SQL `sre-stl-pg`, database `sre` | | |
 | Evidence record | BigQuery `sre-stl-tradepass.sre_evidence` | | |
 
-All of it is in the project `sre-stl-tradepass`. The code is in `stanleyoz/sre-stl` (private), and the deployed commit is in every decision row and sidecar.
+All of it is in the project `sre-stl-tradepass`. The code is public at [`stanleyoz/sre-stl`](https://github.com/stanleyoz/sre-stl) (Apache-2.0), and the deployed commit is in every decision row and sidecar.
 
 ## Checked on deployment
 
@@ -55,7 +55,7 @@ gcloud run services proxy sre-agent --project sre-stl-tradepass --region us-cent
 # (on ae4090, port 8090 is already used by another app)
 ```
 
-Read-only view without the proxy: `curl -H "Authorization: Bearer $(gcloud auth print-identity-token)" https://sre-agent-z3pgasbi6q-uc.a.run.app/api/incidents`
+Read-only view without the proxy: `curl -H "Authorization: Bearer $(gcloud auth print-identity-token)" "$(gcloud run services describe sre-agent --project sre-stl-tradepass --region us-central1 --format='value(status.url)')/api/incidents"`
 
 An approval resumes the incident's LangGraph thread from its checkpoint. The gateway records a second decision with the approval (and the approver's email), and the outcome is `would_execute (shadow)`.
 
