@@ -12,7 +12,7 @@
 | Checkpoints, incidents, decisions | Cloud SQL `sre-stl-pg`, database `sre` | | |
 | Evidence record | BigQuery `sre-stl-tradepass.sre_evidence` | | |
 
-All of it is in the project `sre-stl-tradepass`. The code is public at [`stanleyoz/sre-stl`](https://github.com/stanleyoz/sre-stl) (Apache-2.0), and the deployed commit is in every decision row and sidecar.
+All of it is in the project `sre-stl-tradepass`. The code is public at [`tinylab-ai/sre-stl`](https://github.com/tinylab-ai/sre-stl) (Apache-2.0), and the deployed commit is in every decision row and sidecar.
 
 ## Checked on deployment
 

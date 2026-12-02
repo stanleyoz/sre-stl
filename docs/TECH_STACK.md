@@ -14,4 +14,4 @@
 | Secrets | Secret Manager (`sre-db-password`) | Nothing in env files in the cloud |
 | Identity | `sre-agent@` (no roles on the target), `sre-gateway@` and `sre-monitor@` (read-only on the target) | The gateway the agent can't route around, enforced by IAM |
 | Deploy | `deploy/setup_iam.sh`, `deploy/deploy.sh` (scripted `gcloud`) | Terraform comes back in phase 2 (DESIGN D5) |
-| Dev host | `ae4090`, repo `~/projects/sre-stl`, GitHub `stanleyoz/sre-stl` (private) | |
+| Dev host | `ae4090`, repo `~/projects/sre-stl`, GitHub `tinylab-ai/sre-stl` (public) | |

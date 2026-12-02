@@ -136,7 +136,7 @@ def foreign_writes(project: str, service: str, start: float, own_principal: str)
     return out
 
 
-PROBE_UA = "sre-stl-probe/0.1 (+read-only; github.com/stanleyoz/sre-stl)"
+PROBE_UA = "sre-stl-probe/0.1 (+read-only; github.com/tinylab-ai/sre-stl)"
 
 
 def probe(uri: str, path: str = "/", expect: str | None = None, timeout: float = 8.0) -> dict:
