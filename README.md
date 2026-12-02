@@ -27,15 +27,11 @@ The gateway rebuilds its own picture of the system for every proposal and evalua
 
 Every decision goes to an evidence record.
 
-## How it's built
-
-The agentic architecture follows the production framework of Ed Donner's course *AI FDE: The Forward Deployed Engineer & Agentic AI Architect*. That course builds UnderCover, a claims platform on AWS; this project moves the same patterns to Google Cloud:
-
 - **Durable execution:** one LangGraph thread per incident, checkpointed in Cloud SQL Postgres, surviving restarts, with `interrupt()` for human approval and idempotent decisions.
 - **A gateway the agent can't route around:** the agent's service account has *no* access to the target. Only the gateway and the monitor can read it, and nothing can change it in the pilot. This was verified with Google's IAM Policy Troubleshooter.
 - **Graded autonomy, evaluations, evidence:** robustness-graded L1/L2/L3, and a BigQuery record with the contract's hash and the commit in every row.
 
-The safety method is from my research on runtime assurance for safety layers with assume–guarantee contracts in STL. This project carries it from a robot's safety layer to an LLM agent operating cloud infrastructure. *It isn't affiliated with or endorsed by the course or its author.*
+The safety method is from our research on runtime assurance for safety layers with assume–guarantee contracts in STL. This project carries it from a robot's safety layer to an LLM agent operating cloud infrastructure.
 
 ```
 Scheduler (5 min) → sre-monitor (read-only) → sre-agent (LangGraph + Gemini, no target access)
