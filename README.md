@@ -44,7 +44,7 @@ Scheduler (5 min) → sre-monitor (read-only) → sre-agent (LangGraph + Gemini,
 
 ## Read
 
-- [`docs/DESIGN.md`](docs/DESIGN.md): the full design, including the course mapping (§3), the framework (§4), the contract (§9), evaluation (§11) and research questions (§14).
+- [`docs/DESIGN.md`](docs/DESIGN.md): the full design, including the design principles (§3), the framework (§4), the contract (§9), evaluation (§11) and research questions (§14).
 - [`packs/tradepass/contract.yaml`](packs/tradepass/contract.yaml) and [`PREMISE_CARDS.md`](packs/tradepass/PREMISE_CARDS.md): the contract.
 - [`docs/STATUS.md`](docs/STATUS.md): what's live, how to run it, findings.
 

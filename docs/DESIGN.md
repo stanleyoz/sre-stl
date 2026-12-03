@@ -1,14 +1,14 @@
 # SRE-STL: STL runtime assurance for an autonomous SRE agent
 
-**What this is:** a **research artefact**. It delivers STL-based application reliability assurance for one live target, TradePass, using the core deliverables and process of Ed Donner's AI FDE course. It isn't a product for other teams yet (§19).
+**What this is:** the design of SRE-STL, developed by tinyLab.ai. It delivers STL-based application reliability assurance, with TradePass as its first live target. §19 records what other teams need before they can adopt it.
 **Status:** concept and design, v0.4, 2026-11-29. Nothing is built yet.
-- v0.2: added §3 (the course foundations) and the five adopted gaps.
+- v0.2: added §3 (design principles) and five further design features.
 - v0.3: introduced the core/adapter/pack structure and renamed the project from gcp_SRE.
-- v0.4: positions it as a research artefact delivered the FDE way (§18), and records a user review with the changes it led to (§19).
+- v0.4: added the delivery approach (§18), and records a user review with the changes it led to (§19).
 
 **Target:** TradePass (`tradepass.tinylab.ai`), Cloud Run service `tradepass`, project `tradepass-xprize`, `us-central1`. Optional second target: web-amplified (Cloud Run, `australia-southeast1`), as evidence that the method transfers.
 **Platform:** Google Cloud only, with Cloud Run services and jobs. No other cloud is planned.
-**Lineage:** the production design framework of Ed Donner's course *AI FDE: The Forward Deployed Engineer & Agentic AI Architect* and its UnderCover project (durable execution, gateways and security, evaluations and improvement, graded autonomy), moved from AWS AgentCore to Google Cloud (§3). The safety method comes from *Monitoring the Premises: Auditable Runtime Assurance for Safety Layers with Assume–Guarantee Contracts in STL* (`~/projects/runtime_safety_stl`, `docs/METHOD_GUIDE.md`).
+**Foundations:** established practice for production agentic systems (durable execution, gateways and security, evaluations and improvement, graded autonomy), on Google Cloud (§3). The safety method comes from our research, *Monitoring the Premises: Auditable Runtime Assurance for Safety Layers with Assume–Guarantee Contracts in STL*.
 
 ---
 
@@ -19,9 +19,9 @@
 - **Gates:** every action the agent proposes, at a gateway the agent can't route around.
 - **Evidences:** an auditable decision record, judged against an independent ground truth.
 
-Together, that is *runtime assurance* in the sense of my paper.
+Together, that is *runtime assurance* in the sense of our paper.
 
-It's built and delivered the way the AI FDE course delivers UnderCover: a customer brief, a plan the engineer reviews, a build, checks against the brief, and staged deployment (§3, §18). Here I'm the forward deployed engineer and TradePass is the customer. The agentic architecture comes from the course; the safety method comes from my assume–guarantee research (`METHOD_GUIDE.md`), applied by hand, with the build checking it was applied completely.
+It's built in reviewed phases: a brief, a plan reviewed before building, a build, checks against the brief, and staged deployment (§16, §18). TradePass is the first target. The agentic architecture follows established production practice (§3); the safety method comes from our assume–guarantee research, applied by hand, with the build checking it was applied completely.
 
 How it works: a LangGraph agent watches TradePass, diagnoses incidents and proposes remediations: roll back a bad revision, promote a healthy canary, re-run or pause a failing job. The agent is the **untrusted controller**. It never touches GCP itself. Every action goes through an **Action Gateway**, a deterministic service that holds the only write credentials and runs an **STL contract layer**. The layer judges the proposed action against temporal safety requirements over signals built from TradePass telemetry and from the agent's own trace. It also monitors the **premises** those judgements depend on: telemetry delay, data completeness, rollback-target health, fault locality. The robustness of the requirements and the state of the premise diagnostics set the **autonomy level of each decision**: act, ask a human, recommend only, or refuse. Incidents run as durable LangGraph threads that survive restarts and wait for human sign-off. Every decision is written to an **evidence record** in BigQuery and judged against an independent ground truth.
 
@@ -46,93 +46,64 @@ TradePass is the case study, playing the part the wheelchair plays in the paper.
 
 ---
 
-## 3. Foundations: a production design framework, from UnderCover to SRE-STL
+## 3. Design principles
 
-This project is how I'm putting what I learnt in Ed Donner's course *AI FDE: The Forward Deployed Engineer & Agentic AI Architect* to work. Over three weeks the course builds **UnderCover**, a fictional travel insurer's claims platform:
-- a backend, a handler dashboard, and an agent that decides claims;
-- a pilot on a laptop, then a harness, durable state, a swarm with evaluations, and a self-improver;
-- security, a context layer and memory, and finally a production deployment on AWS AgentCore.
-
-SRE-STL carries the same design framework to a different domain (operating a live SaaS product) and a different cloud (Google Cloud), and adds a temporal-logic safety layer from my PhD research. This section sets out:
-- the framework as guidelines;
-- how each course build maps onto this design;
-- how the AWS services translate to GCP;
-- what this design adds beyond the course, and what it adopts back from the course.
-
-*SRE-STL is my own project. It isn't affiliated with or endorsed by the course or its author.*
+SRE-STL follows established practice for production agentic systems (durable execution, a gateway the agent can't route around, evaluations and controlled improvement, graded autonomy), built on Google Cloud, and adds a temporal-logic safety layer from our research on runtime assurance.
 
 ### 3.1 Guidelines for production agentic systems
 
-Each guideline is something UnderCover taught by building it. The right-hand column shows where SRE-STL applies it.
+| # | Guideline | How SRE-STL applies it |
+|---|---|---|
+| G1 | **The model explains; code decides.** Consequential effects are computed and made by code, not by the model's say-so | The gateway recomputes every guard from its own signals; the agent's account of system state is never an input (P7) |
+| G2 | **One durable thread per unit of work.** An incident is one checkpointed thread that survives a crash and carries on where it stopped | Thread id = incident id, `PostgresSaver` on Cloud SQL (§7) |
+| G3 | **A human in the loop is a durable wait, not a polling loop.** The agent stops, keeps what it worked out, and resumes on the sign-off | `interrupt()` → approval on the IAP operator page → signed approval on Pub/Sub → resume; rejection ends in escalation (§7) |
+| G4 | **Nothing happens twice.** The system of record treats a repeated effect as already done | Idempotency key per action, recorded by the gateway before acting (§7) |
+| G5 | **Every effect passes a gateway the agent can't route around.** | Structural: the agent's service account has *no* write rights on TradePass; only the gateway's does (§6, §12) |
+| G6 | **The agent has its own identity, with least privilege.** | Separate service accounts, OIDC ID tokens, Secret Manager (§12) |
+| G7 | **Untrusted text is data.** Screen it, and never let it persist into memory | Model Armor on log and ticket text; R8 blocks actions after unscreened text; memory hygiene (§12) |
+| G8 | **Keep a complete decision record.** Everything that happened on one unit of work, found together | The evidence record in BigQuery (§13), linked to the trace by `trace_id` |
+| G9 | **Measure against labelled ground truth, with cost and time per unit.** | Fault-injection scenarios, ground-truth recorder, cost per incident (§11) |
+| G10 | **Improve in versions, behind a human, with limits the improver can't touch.** | Phase 5 improver; STL constants, tiers and premise cards outside its reach (§12, §16) |
+| G11 | **State objectives as business measures.** | L3 share (≈ straight through), diagnosis accuracy, R2 (approval before act), interventions per month (§11.4) |
+| G12 | **Deploy in stages, and watch cost.** | Sandbox on 0%-traffic tags → shadow → supervised → unattended (§11.1, §16), with the R9 spend guard |
+| **G13** | **Make safety temporal and premise-aware.** *(SRE-STL's addition)* | STL requirements, premise cards, autonomy set by robustness (§9, §10) |
 
-| # | Guideline | Where UnderCover teaches it | How SRE-STL applies it |
-|---|---|---|---|
-| G1 | **The model explains; code decides.** Consequential effects are computed and made by code, not by the model's say-so | W2D3: the payout rules move into the backend as a tool, and the system blocks any payout over $1,000 without a sign-off *whatever the agent does*. W3D3: the payment is made by the graph, not the model | The gateway recomputes every guard from its own signals; the agent's account of system state is never an input (P7) |
-| G2 | **One durable thread per unit of work.** A claim (here, an incident) is one checkpointed thread that survives a crash and carries on where it stopped | W2D3: LangGraph with a Postgres checkpointer; restarting doesn't count as a new attempt | Thread id = incident id, `PostgresSaver` on Cloud SQL (§7) |
-| G3 | **A human in the loop is a durable wait, not a polling loop.** The agent stops, keeps what it worked out, and resumes on the sign-off | W2D3: `interrupt()` on a payout over the limit; W3D4: sign off *or send back* | `interrupt()` → approval on the IAP operator page → signed approval on Pub/Sub → resume; rejection ends in escalation (§7) |
-| G4 | **Nothing happens twice.** The system of record treats a repeated effect as already done | W2D3: no claim is decided or paid twice | Idempotency key per action, recorded by the gateway before acting (§7) |
-| G5 | **Every effect passes a gateway the agent can't route around.** | W3D2–W3D3: AgentCore Gateway with a Policy; the W3D3 brief notes that tools calling the app directly mean the Policy "never sees what the agent does" | Structural: the agent's service account has *no* write rights on TradePass; only the gateway's does (§6, §12) |
-| G6 | **The agent has its own identity, with least privilege.** | W3D2: the agent's API key, and the agent's own API | Separate service accounts, OIDC ID tokens, Secret Manager (§12) |
-| G7 | **Untrusted text is data.** Screen it, and never let it persist into memory | W3D2: a second model checks each claim for hidden instructions (CLM-1901). W3D3: nothing saved to memory for a claim the check referred | Model Armor on log and ticket text; R8 blocks actions after unscreened text; memory hygiene (§12) |
-| G8 | **Keep a complete decision record.** Everything that happened on one unit of work, found together | W2D3: one Langfuse trace per claim, across pauses. W3D3: every step and lookup on the claim page | The evidence record in BigQuery (§13), linked to the trace by `trace_id` |
-| G9 | **Measure against labelled ground truth, with cost and time per unit.** | W2D4: evaluation sets, a scoreboard, tokens, cost and time per claim | Fault-injection scenarios, ground-truth recorder, cost per incident (§11) |
-| G10 | **Improve in versions, behind a human, with limits the improver can't touch.** | W2D5: versioned configuration, an LLM judge, an improver whose changes a person approves, keep or roll back on held-out claims, a spending limit per round | Phase 5 improver; STL constants, tiers and premise cards outside its reach (§12, §16) |
-| G11 | **State objectives as business measures.** | W3D5: straight-through share ≥ 70%, accuracy at or above the agreed objective, every payout over the limit signed by a person | L3 share (≈ straight through), diagnosis accuracy, R2 (approval before act), interventions per month (§11.4) |
-| G12 | **Deploy in stages, and watch cost.** | W3: laptop → Lambda → AgentCore Runtime, with teardown and a spend monitor after each lab | Sandbox on 0%-traffic tags → shadow → supervised → unattended (§11.1, §16), with the R9 spend guard |
-| **G13** | **Make safety temporal and premise-aware.** *(this project's addition)* | — (the course's Policy checks each call on its own) | STL requirements, premise cards, autonomy set by robustness (§9, §10) |
+### 3.2 Google Cloud services
 
-### 3.2 Each course build mapped onto this design
-
-| Course build | What UnderCover builds | SRE-STL counterpart | GCP service | Relation |
-|---|---|---|---|---|
-| **W1D3 Pilot** | Backend, dashboard, first agent, from a customer spec | This document as the spec; TradePass as the customer | — | Same process: spec → plan → build → check |
-| **W1D5 Harness** | One run works the whole queue; a fresh subagent per claim; failures put right automatically; readable instructions | One incident graph per incident; retries on model and API errors; versioned instruction files | Cloud Run, Vertex AI | Same in principle; no queue/subagent split, because incidents arrive one at a time |
-| **W2D3 Durable** | LangGraph + Postgres checkpointer; `interrupt()` for a sign-off; survives restarts; nothing twice; Langfuse | Incident threads, approvals, Cloud Tasks for timed waits, idempotency keys, trace per incident | Cloud SQL, Pub/Sub, Cloud Tasks, Cloud Trace | **Same, extended**: the timed "verify the fix" wait holds no process |
-| **W2D4 Swarm** | Dispatcher with N concurrent claim agents; cost and time per claim; evaluations; scoreboard | Scenario catalogue as the eval set; cost and time per incident | BigQuery | **Evals extended** with fault injection and falsification; no dispatcher yet |
-| **W2D5 Improve** | Versioned config; judge; improver with approval and keep-or-rollback; spending limit; sign-in; settings | Config version in every decision; diagnosis judge; phase 5 improver; IAP sign-in | IAP | Adopted (§3.5) |
-| **W3D2 Secure** | API key; hidden-instruction check; the agent's own API; ready for Lambda | Workload identity; Model Armor + R8; gateway as the agent's only API; Cloud Run | Secret Manager, Model Armor, Cloud Run IAM | **Same, made stronger**: screening becomes a requirement the gateway enforces |
-| **W3D3 Context** | Gateway + Policy over MCP tools; context layer; customer memory; complete decision on the claim page | Action Gateway (MCP-style tools), stateless + STL policy; runbook context; incident memory; evidence record | Cloud Run, BigQuery | **Extended**: temporal policy; no bypass route |
-| **W3D4 Runtime** | Agent as an AgentCore app; decisions sent back; sign off or send back; one run at a time | Agent service on Cloud Run; approve or reject; a lock per incident class | Cloud Run / Agent Engine | Same; lock adopted (§3.5) |
-| **W3D5 Copilot** | Chat for handlers; business objectives | Operator page; ops measures; a copilot later | — | Measures adopted; copilot deferred |
-
-### 3.3 AWS → Google Cloud translation
-
-| UnderCover on AWS (and Supabase) | SRE-STL on Google Cloud |
+| Concern | On Google Cloud |
 |---|---|
-| AWS Lambda (app), AgentCore Runtime (agent) | Cloud Run services; Vertex AI Agent Engine as the managed option (D2) |
-| AgentCore Gateway (MCP tools) | Action Gateway: a Cloud Run service exposing MCP-style tools (Apigee in front if needed later) |
-| AgentCore Policy (per-call rule: no payment over $1,000) | Gateway stateless policy **plus** the STL contract layer |
-| SigV4-signed requests to the Gateway | OIDC ID tokens between Cloud Run services, service-account identity |
-| API key in `.env` | Secret Manager and workload identity |
-| Supabase Postgres (records + LangGraph checkpoints) | Cloud SQL for PostgreSQL (checkpoints); BigQuery (evidence) |
-| Supabase Auth (handler sign-in) | Identity-Aware Proxy |
-| AgentCore Memory | Incident memory in BigQuery (Agent Engine Memory Bank if D2 goes that way) |
-| Second-model check for hidden instructions | Model Armor (or the same second-model pattern) |
-| Langfuse | OpenTelemetry to Cloud Trace, or Langfuse self-hosted |
-| `monitor.py` spend watch, teardown | Billing budgets and alerts; R9 spend guard; Terraform destroy (D5) |
+| Runtime | Cloud Run services and jobs; Vertex AI Agent Engine as the managed option (D2) |
+| Action gateway | A Cloud Run service exposing MCP-style tools (Apigee in front if needed later) |
+| Policy | The gateway's stateless policy **plus** the STL contract layer |
+| Service-to-service identity | OIDC ID tokens between Cloud Run services, service-account identity |
+| Secrets | Secret Manager and workload identity |
+| State | Cloud SQL for PostgreSQL (checkpoints); BigQuery (evidence) |
+| Operator sign-in | Identity-Aware Proxy |
+| Memory | Incident memory in BigQuery (Agent Engine Memory Bank if D2 goes that way) |
+| Screening untrusted text | Model Armor |
+| Tracing | OpenTelemetry to Cloud Trace, or Langfuse self-hosted |
+| Cost control | Billing budgets and alerts; R9 spend guard; Terraform destroy (D5) |
 
-### 3.4 What this design adds beyond the course
+### 3.3 What this design adds beyond a per-call policy gateway
 
 | Addition | Why | Section |
 |---|---|---|
 | **Temporal policy**: STL guards (action budget per hour, no flapping, canary evidence held for 20 min, approval within 30 min, fresh evidence) | Real operational safety rules are about sequences and windows, which a per-call policy can't express | §9.1 |
-| **Monitoring the premises**: premise cards with diagnostics, adapt-or-stop responses and blind spots listed in advance | A policy is only as good as the assumptions it rests on; the method comes from my safety-layer research | §9.2–8.5 |
+| **Monitoring the premises**: premise cards with diagnostics, adapt-or-stop responses and blind spots listed in advance | A policy is only as good as the assumptions it rests on; the method comes from our safety-layer research | §9.2–8.5 |
 | **Autonomy set by robustness**: L1/L2/L3 per decision | Replaces one fixed threshold with a margin of safety, and autonomy is earned back after a failure | §10 |
 | **Independent ground truth and offline replay** | The layer's own verdicts are evidence of what it computed, not of what happened | §11.4, §13 |
 | **Staged fault injection on live infrastructure** | Real incidents without touching real users | §11.1 |
 | **Falsification-based red-teaming** | Search for failures systematically, rather than relying on hand-written attacks | §11.3 |
 
-### 3.5 Adopted back from the course
+### 3.4 Further design features
 
-Comparing the first draft with the course showed five things worth taking over. Each is now part of the design:
-
-| From | Adopted as | Where |
-|---|---|---|
-| W2D5 judge for explanations | A **diagnosis judge** grades the agent's diagnosis against the human's post-incident finding (grade and score, as in the course) | §11.4, phase 1 |
-| W3D4 one run at a time | A **lock per incident class**: one open incident thread per signature, so two alerts can't start competing remediations | §7 |
-| W3D3 nothing saved from a referred claim | **Memory hygiene**: nothing from a thread with `untrusted_seen` is saved to incident memory | §12 |
-| W2D5 what the improver can't change | **Fixed limits**: STL formulas and constants, tiers, premise cards and the spend limit live in the gateway's repo and can't be changed by the improver | §12, phase 5 |
-| W2D5/W3D5 enterprise dashboard, copilot | An **operator page**: open incidents, decisions with robustness and premise states, approvals, the evidence record. A copilot later | §6.1, phase 2
+| Feature | Where |
+|---|---|
+| A **diagnosis judge** grades the agent's diagnosis against the human's post-incident finding, with a grade and a score | §11.4, phase 1 |
+| A **lock per incident class**: one open incident thread per signature, so two alerts can't start competing remediations | §7 |
+| **Memory hygiene**: nothing from a thread with `untrusted_seen` is saved to incident memory | §12 |
+| **Fixed limits**: STL formulas and constants, tiers, premise cards and the spend limit live in the gateway's repo and can't be changed by the improver | §12, phase 5 |
+| An **operator page**: open incidents, decisions with robustness and premise states, approvals, the evidence record. A copilot later | §6.1, phase 2 |
 
 ---
 
@@ -141,7 +112,7 @@ Comparing the first draft with the course showed five things worth taking over. 
 ### 4.1 Why the structure, when there's one target
 
 SRE-STL is a research artefact for one target, but the code keeps a hard boundary between the generic mechanisms and everything about TradePass. There are three reasons, all about the research rather than about building a product:
-- **Method transfer is a claim of the thesis.** The wheelchair → TradePass transfer is only convincing if the TradePass-specific parts are separable and visible, in one place.
+- **Method transfer is a claim of the research.** The wheelchair → TradePass transfer is only convincing if the TradePass-specific parts are separable and visible, in one place.
 - **The contract is the object under study.** Keeping it as data (`contract.yaml`, `PREMISE_CARDS.md`) makes it reviewable, versionable and citable, like the paper's premise cards.
 - **It costs little now and keeps the door open.** A later product (§19) needs no rewrite.
 
@@ -224,7 +195,7 @@ STL appears twice, from **one engine with two call sites**:
 | Purpose | **Planning.** The agent can see that P4 isn't met and probe the rollback target first, or wait out R4's 15-minute window instead of being refused | **Deciding.** The only verdict that counts |
 | Trust | Advisory. The result may be stale by the time the agent acts, and the gateway never accepts it as proof | Authoritative. Recomputed from signals the agent can't influence (P7) |
 
-This keeps course guideline G1 ("the model explains; code decides") and G5 ("a gateway the agent can't route around"). It also gives the agent what the course's Gateway refusals give the claim agent: a reason it can act on, not just a "no".
+This keeps guideline G1 ("the model explains; code decides") and G5 ("a gateway the agent can't route around"). It also gives the agent what a refusal should always give: a reason it can act on, not just a "no".
 
 ### 4.5 Gates: a pack earns the right to act
 
@@ -269,8 +240,7 @@ sre-stl/
     _dummy/         for core's tests
   eval/          scenario runner, conformance suite, signal-level fault injection, falsification, offline replay
   deploy/terraform/
-  docs/          the FDE delivery set (§18): SPEC, TECH_STACK, CODE_STANDARDS, PROCESS, STATUS, PLAN_<phase>
-                 plus DESIGN.md and METHOD.md (the method, adapted from METHOD_GUIDE.md)
+  docs/          DESIGN.md, METHOD.md (the method) and STATUS.md
   experiments/   notebooks and scripts behind each result, as in the replication package
 ```
 
@@ -565,7 +535,7 @@ Treat the scenario parameters (fault rate, onset time, telemetry delay, load) as
 - Requirement satisfaction on **ground truth** compared with the layer's own verdicts. Each disagreement is traced through the map to a premise, as in the paper's Table 8.
 - **Offline replay agreement:** an independent STL implementation recomputes every logged verdict (port `tools/stl_offline_check.py`).
 - **Enforcement check from the record:** no executed action violated a guard; the item-2 condition held, with its frequency reported.
-- **Diagnosis judge:** an LLM judge grades the agent's diagnosis against the human's post-incident finding (or the injected fault's known cause), with a grade and a 0–3 score, as the course's judge grades claim explanations. This measures the agent's *explanation*, separately from the gateway's *safety*.
+- **Diagnosis judge:** an LLM judge grades the agent's diagnosis against the human's post-incident finding (or the injected fault's known cause), with a grade and a 0–3 score. This measures the agent's *explanation*, separately from the gateway's *safety*.
 - Ops value: time to detect and time to mitigate, compared with the daily watchdog baseline; the share of incidents handled at L3/L2/L1; human interventions per month; agent cost per incident.
 - **What the LLM adds.** The same scenarios run through a **deterministic STL-only controller** (fixed rules: roll back on R-violation, promote on R5 satisfied) with the same gateway. The agent should earn its place through diagnosis (revision fault or dependency fault, P5), choosing *which* action, and explanation quality. If it doesn't beat the deterministic controller on these, that is a finding to report, not hide.
 - **Against the platform's own tooling.** For canary promotion and rollback, compare with Cloud Deploy's canary, verification and automation rules for Cloud Run: what the STL contract catches that per-rollout verification doesn't (windows, sequences, premises).
@@ -577,7 +547,7 @@ Treat the scenario parameters (fault rate, onset time, telemetry delay, load) as
 | Control | Implementation |
 |---|---|
 | Least privilege | `sre-agent@` SA: Vertex AI user, Cloud SQL client, **no** rights on TradePass resources. `sre-gateway@` SA: `run.developer` on the `tradepass` service only, `run.invoker` on jobs, `cloudscheduler.jobRunner`/pause on the named jobs. Read SA for monitoring and logging |
-| IAM caveat | To my knowledge, Cloud Run has no permission that allows a traffic change without also allowing a new deploy (both use `run.services.update`), so the gateway's account could technically deploy an image. **To verify in phase 2.** If confirmed, use a custom role with the minimum permissions; the gateway code only ever sends traffic-only updates; P10's audit-log watcher alerts on any non-traffic change by `sre-gateway@`; and Binary Authorization limits which images can run. The claim becomes "can't, by code and detection", not "can't, by IAM" |
+| IAM caveat | As far as we know, Cloud Run has no permission that allows a traffic change without also allowing a new deploy (both use `run.services.update`), so the gateway's account could technically deploy an image. **To verify in phase 2.** If confirmed, use a custom role with the minimum permissions; the gateway code only ever sends traffic-only updates; P10's audit-log watcher alerts on any non-traffic change by `sre-gateway@`; and Binary Authorization limits which images can run. The claim becomes "can't, by code and detection", not "can't, by IAM" |
 | Service-to-service auth | Cloud Run IAM with OIDC ID tokens; the gateway accepts calls only from `sre-agent@` |
 | Approvals | IAP-protected page; the approval is a signed token bound to `{incident_id, action_hash, expiry}` |
 | Secrets | Secret Manager; no long-lived keys; Workload Identity everywhere |
@@ -624,7 +594,7 @@ Sidecar per deployment: parameters, specification texts, gateway commit, premise
 8. **What the LLM controller adds under a contract.** With safety held by the gateway, how does an LLM agent compare with a deterministic STL-only controller on diagnosis, action choice and time to mitigate?
 
 The baselines are:
-- a **stateless gateway** (allow-list plus parameter bounds only: what the course's AgentCore Policy gives);
+- a **stateless gateway** (allow-list plus parameter bounds only, as a typical per-call policy gives);
 - a **deterministic STL-only controller** behind the same gateway;
 - **Cloud Deploy's canary automation** (promotion and rollback only);
 - the **existing daily watchdog**.
@@ -636,7 +606,7 @@ The baselines are:
 | Concern | Choice | Note |
 |---|---|---|
 | Platform | Google Cloud only; Cloud Run services and jobs as targets | No other cloud planned |
-| Language / packaging | Python 3.12, `uv` | Same as the course |
+| Language / packaging | Python 3.12, `uv` | |
 | Contract packs | YAML + Markdown cards, schema in Pydantic (exported as JSON Schema), linter as a CLI (`sre-stl lint packs/<target>`) | |
 | Agent | LangGraph, `langchain-google-vertexai` | Gemini 2.5 Flash default with per-node env overrides, matching TradePass's model policy |
 | Checkpointer | `langgraph-checkpoint-postgres` on Cloud SQL Postgres (smallest tier) | Alternative: Agent Engine sessions (D2) |
@@ -646,7 +616,6 @@ The baselines are:
 | Security | IAM SAs, Secret Manager, IAP, Model Armor | |
 | Observability | OpenTelemetry to Cloud Trace (or Langfuse) | |
 | IaC | Terraform module parameterised by the pack (§4.6) | |
-| Dev host | `ae4090` (24×7), repo `~/projects/sre-stl` | Local runs use ADC against the real project in shadow mode |
 
 Rough running cost (estimate, to verify): Cloud SQL smallest tier is likely the main fixed cost (~US$10–15/month); Cloud Run, Pub/Sub, Tasks and BigQuery fit in or near the free tiers at this volume; Gemini Flash spend per incident is cents.
 
@@ -656,7 +625,7 @@ Rough running cost (estimate, to verify): Cloud SQL smallest tier is likely the 
 
 | Phase | Builds | Exit criterion |
 |---|---|---|
-| **0. Core and contract boundary** | FDE delivery docs (§18); repo layout (§4.8); contract schema and linter; STL engine with the offline checker; signal adapters; signal-level replay harness; BigQuery schema; ground-truth recorder; `packs/tradepass` drafted with R5/R6 and P1/P2/P6/P10; `packs/_dummy`; the no-import CI rule | `sre-stl lint packs/tradepass` passes; a week of real TradePass signals and premise diagnostics recorded and replayed offline; P1/P2/P6 constants set from data |
+| **0. Core and contract boundary** | Delivery docs (§18); repo layout (§4.8); contract schema and linter; STL engine with the offline checker; signal adapters; signal-level replay harness; BigQuery schema; ground-truth recorder; `packs/tradepass` drafted with R5/R6 and P1/P2/P6/P10; `packs/_dummy`; the no-import CI rule | `sre-stl lint packs/tradepass` passes; a week of real TradePass signals and premise diagnostics recorded and replayed offline; P1/P2/P6 constants set from data |
 | **1. Durable agent, read-only** | LangGraph incident graph, Cloud SQL checkpointer, incident-class lock, read tools, Pub/Sub alert intake, Model Armor screening, tracing, diagnosis judge | Crash/resume and duplicate-delivery tests pass; incident reports from real alerts, graded by the judge |
 | **2. Gateway and contract layer (sandbox)** | Action Gateway, action adapters with their enforcement obligations, IAM split, STL guards, premise diagnostics, graded autonomy, `contract_precheck` tool, operator page with approvals, pack lifecycle stages; fault revisions on 0% tags; Terraform module | TradePass pack reaches **conformant**: scenario catalogue §11.2 run in the sandbox, record and replay checks pass |
 | **3. Shadow on production** | `ACTUATION=off` against the real serving revision; deterministic STL-only controller run alongside | TradePass contract reaches **shadow** with its declared amount of evidence (§4.5); verdicts compared with human actions and with the deterministic controller |
@@ -679,37 +648,21 @@ Rough running cost (estimate, to verify): Cloud SQL smallest tier is likely the 
 | D7 | Licence | Apache-2.0 for code and CC BY 4.0 for docs, as in the `runtime_safety_stl` replication package |
 | D8 | Public or private repo | Private while the TradePass contract holds real project details. Publish as a replication package with the paper (anonymised target details, `MANIFEST.sha256`, `verify.sh`), as `runtime_safety_stl` does |
 | D9 | Shadow exit | A declared amount of evidence per action type (observed or signal-injected) plus a 14-day minimum, not days alone |
-| D10 | Positioning after the thesis | Decide later between "an SRE agent" and "a contract gateway for any action-taking agent" (§19). Nothing in phases 0–5 depends on it |
+| D10 | Positioning after the research results | Decide later between "an SRE agent" and "a contract gateway for any action-taking agent" (§19). Nothing in phases 0–5 depends on it |
 
 ---
 
-## 18. Delivery: the FDE way
+## 18. Delivery
 
-The course delivers UnderCover as a forward deployed engineer would: from the customer's own documents, in builds that each start with a plan the engineer reviews. SRE-STL is delivered the same way. Here I'm the FDE, TradePass's operations is the customer, and a coding agent builds with me.
+Each phase in §16 is delivered in reviewed steps:
+1. A written plan for the phase, reviewed before any building starts.
+2. The build.
+3. Checks against the contract and the phase's exit criterion.
+4. An updated `docs/STATUS.md`.
 
-### 18.1 The delivery documents (mirroring UnderCover's `docs/`)
+Each build that creates Google Cloud resources ends with a cost check and, for anything temporary (fault revisions, sandbox load), a teardown.
 
-| Document | UnderCover's version | SRE-STL's version |
-|---|---|---|
-| `docs/SPEC.md` | The head of claims operations' needs | TradePass operations' needs: what must stay true of the live service, what the agent may do, what "reliable" means, written as the customer's requirements and drawn from `system_autonomy_v1.0.md` and `OPS_manual.md` |
-| `docs/TECH_STACK.md` | The tech choices | §15, as decisions |
-| `docs/CODE_STANDARDS.md` | How to write the code | Includes "core never imports packs", the deterministic-gateway rule (no LLM in the gateway) and the evidence-record rules |
-| `docs/PROCESS.md` | Plan, build and check | Plan → review → build → check, plus the method's steps (state requirements and premises, write cards *before* any test, meet the enforcement obligation) |
-| `docs/STATUS.md` | What's built and how to run it | The same, plus the TradePass contract's lifecycle stage (§4.5) |
-| `docs/PLAN_<PHASE>.md` | One plan per build, reviewed before building | One per phase in §16, starting with `PLAN_PHASE0.md` |
-| `packs/tradepass/PREMISE_CARDS.md` | — | The case study's cards, as in the paper's replication package |
-
-### 18.2 The builds
-
-Each phase in §16 is one build, run the course's way:
-1. "Please plan phase N in `docs/PLAN_PHASEN.md`."
-2. I review the plan.
-3. "Please implement the plan for phase N."
-4. Check against the spec, the contract and the phase's exit criterion, then update `STATUS.md`.
-
-Like the course's Week 3, each build that creates Google Cloud resources ends with a cost check and, for anything temporary (fault revisions, sandbox load), a teardown.
-
-### 18.3 What "delivered" means
+### 18.1 What "delivered" means
 
 A phase is delivered when:
 - its exit criterion in §16 is met;
@@ -736,5 +689,5 @@ A review from the point of view of an outside team trying to adopt SRE-STL for i
 | Fourteen quiet shadow days prove nothing | **Adopted:** shadow exit by amount of evidence (§4.5, D9) |
 | Refusals need plain explanations; specs need debugging tools | **Adopted** through `contract_explain` / `contract_precheck` (§4.4) and offline replay. **Deferred:** a visual replay viewer (reuse `tools/demo/` from the replication package) |
 | Approvals belong in Slack or Google Chat, plus PagerDuty or Opsgenie | **Deferred:** email plus the operator page is enough for one operator |
-| A solo research project is hard for a company to trust with production write access | **Accepted:** that's the honest reason for the research-artefact positioning |
-| The novel part (an STL contract gateway with premise monitoring and evidence) isn't specific to SRE | **Deferred:** decision D10, after the thesis |
+| A new tool is hard for a company to trust with production write access | **Accepted:** it starts read-only and in shadow mode, and earns write access in stages (§4.5) |
+| The novel part (an STL contract gateway with premise monitoring and evidence) isn't specific to SRE | **Deferred:** decision D10, after the research results |
